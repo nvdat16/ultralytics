@@ -780,6 +780,7 @@ nav:
               - tensorrt: reference/nn/backends/tensorrt.md
               - triton: reference/nn/backends/triton.md
           - distill_model: reference/nn/distill_model.md
+          - lce: reference/nn/lce.md
           - modules:
               - activation: reference/nn/modules/activation.md
               - block: reference/nn/modules/block.md
@@ -787,6 +788,7 @@ nav:
               - head: reference/nn/modules/head.md
               - transformer: reference/nn/modules/transformer.md
               - utils: reference/nn/modules/utils.md
+          - retinexformer: reference/nn/retinexformer.md
           - tasks: reference/nn/tasks.md
           - text_model: reference/nn/text_model.md
       - optim:

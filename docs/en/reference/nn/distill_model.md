@@ -16,6 +16,10 @@ keywords: Ultralytics, ultralytics.nn.distill_model, API reference, YOLO, Python
 
 <br><br><hr><br>
 
+## ::: ultralytics.nn.distill_model.DiffKD
+
+<br><br><hr><br>
+
 ## ::: ultralytics.nn.distill_model.DistillationModel
 
 <br><br>

@@ -1,0 +1,22 @@
+# Retinexformer (LOL-v2-real) low-light enhancement teacher for DiffKD distillation into YOLOv10s.
+# Pass this file as distill_model with distill_loss=diffkd. See docs/en/guides/knowledge-distillation.md.
+
+type: ultralytics.nn.retinexformer.RetinexFormer
+args: { in_channels: 3, out_channels: 3, n_feat: 40, stage: 1, num_blocks: [1, 2, 2] } # = Options/RetinexFormer_LOL_v2_real.yml
+weights: /Users/datnv/Documents/VAL-Lab/DiffKD-Yolo/pretrained/LOL_v2_real.pth # BasicSR checkpoint (key "params"), change per machine
+imgsz: 320 # teacher input resized to 320x320 (divisible by 4)
+
+# [teacher module, student layer, loss weight]; teacher maps are average-pooled to the student grid
+layers:
+  - [body.0.denoiser.encoder_layers.0.0, 4, 1.0] # 40 ch, 320x320 -> YOLOv10s P3
+  - [body.0.denoiser.decoder_layers.0.2, 6, 1.25] # 80 ch, 160x160 -> YOLOv10s P4
+  - [body.0.denoiser.bottleneck, 8, 1.5] # 160 ch, 80x80 -> YOLOv10s P5
+
+darkness_weight: residual # DiffKD MSE weighted by the illumination gained by enhancement, max(L_enh - L_low, 0)
+light_condition: residual # LCE(input) ⨁ LCE(enhanced) conditions the KD-Diffusion denoiser: residual|diff|add|concat|both
+
+# Training-only LCE, used when the student has no 'lce' section (it is dropped from the saved model)
+lce:
+  hidden: 32
+  downsample: 4
+  gain: 1.0
