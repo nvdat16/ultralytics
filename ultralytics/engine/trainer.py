@@ -896,6 +896,8 @@ class BaseTrainer:
             model = DistillationModel(student_model=student_model, teacher_model=teacher_model)
             if getattr(weights, "projector", None) is not None:
                 model.projector.load_state_dict(weights.projector.state_dict())  # restore the trained projector
+            if getattr(weights, "lce", None) is not None:
+                model.lce.load_state_dict(weights.lce.state_dict())  # restore the training-only LCE
             model.criterion = None
             self.model = model
         else:
@@ -1114,6 +1116,8 @@ class BaseTrainer:
             # student and projector are restored; loading them separately keeps a strict key match.
             model.student_model.load_state_dict(ema.student_model.state_dict())
             model.projector.load_state_dict(ema.projector.state_dict())
+            if model.lce is not None:
+                model.lce.load_state_dict(ema.lce.state_dict())
         else:
             model.load_state_dict(ema_state)  # Load EMA weights into model
         self._load_checkpoint_state(ckpt)  # Load optimizer/scaler/EMA/best_fitness

@@ -15,6 +15,7 @@ import torch
 from torch import nn
 
 from ultralytics.nn.autobackend import check_class_names
+from ultralytics.nn.lce import attach_lce
 from ultralytics.nn.modules import (
     AIFI,
     C1,
@@ -553,12 +554,33 @@ class DetectionModel(BaseModel):
             m.bias_init()  # only run once
         else:
             self.stride = torch.Tensor([32])  # default stride, e.g., RTDETR
+        if self.yaml.get("lce"):  # Light Condition Encoder for low-light inputs, see ultralytics/nn/lce.py
+            attach_lce(self, ch=ch, **self.yaml["lce"])
 
         # Init weights, biases
         initialize_weights(self)
         if verbose:
             self.info()
             LOGGER.info("")
+
+    def loss(self, batch, preds=None):
+        """Compute the task loss, plus the darkness loss `lce_loss` when the model has a Light Condition Encoder.
+
+        Args:
+            batch (dict): Batch to compute loss on.
+            preds (torch.Tensor | list[torch.Tensor], optional): Predictions.
+
+        Returns:
+            loss (torch.Tensor): Loss tensor for backpropagation.
+            loss_items (dict[str, torch.Tensor]): Detached loss components.
+        """
+        loss, loss_items = super().loss(batch, preds)
+        lce = getattr(self.model[0], "lce", None)
+        if lce is not None:
+            lce_loss = lce.loss(batch["img"])
+            loss_items["lce_loss"] = lce_loss.detach()
+            loss = torch.cat([loss, (lce_loss * batch["img"].shape[0]).view(1)])  # batch-summed like the task loss
+        return loss, loss_items
 
     @property
     def end2end(self):

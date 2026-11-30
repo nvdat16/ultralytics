@@ -79,10 +79,11 @@ Cross-family distillation (e.g., YOLO11 teacher with YOLO26 student) is **not su
 
 ## Key Parameters
 
-| Parameter       | Type    | Default | Description                                                                                               |
-| --------------- | ------- | ------- | --------------------------------------------------------------------------------------------------------- |
-| `distill_model` | `str`   | `None`  | Path to the teacher model file (e.g., `yolo26x.pt`). Setting this enables knowledge distillation.         |
-| `dis`           | `float` | `6.0`   | Distillation loss weight. Controls how much the distillation loss contributes to the total training loss. |
+| Parameter       | Type    | Default | Description                                                                                                        |
+| --------------- | ------- | ------- | ------------------------------------------------------------------------------------------------------------------ |
+| `distill_model` | `str`   | `None`  | Path to the teacher model file (e.g., `yolo26x.pt`). Setting this enables knowledge distillation.                  |
+| `dis`           | `float` | `6.0`   | Distillation loss weight. Controls how much the distillation loss contributes to the total training loss.          |
+| `distill_loss`  | `str`   | `'sl2'` | Distillation loss: `'sl2'` (score-weighted L2) or `'diffkd'` (see [DiffKD](#diffkd-diffusion-based-distillation)). |
 
 ## How It Works
 
@@ -194,6 +195,120 @@ The `dis` parameter (default: `6.0`) controls distillation loss contribution:
         ```bash
         yolo detect train model=yolo26n.pt data=coco8.yaml epochs=100 distill_model=yolo26s.pt dis=10.0
         ```
+
+### DiffKD (Diffusion-Based Distillation)
+
+Set `distill_loss="diffkd"` to replace the projector and score-weighted L2 loss with [DiffKD](https://arxiv.org/abs/2305.15712) at each neck level:
+
+1. A light diffusion model learns to predict the noise added to teacher features
+2. Teacher features wider than the student are compressed by a 1×1 autoencoder trained with a reconstruction loss
+3. The student feature is aligned to the teacher channels, partially noised by a learned signal ratio, and denoised with 5 DDIM steps
+4. The denoised student feature is matched to the teacher feature with an MSE loss
+
+The `dis` default of `6.0` is tuned for `'sl2'`. DiffKD losses have a different scale, so set `dis` from the logged losses:
+
+1. Train 1 epoch with `dis=1.0` and read `dis_loss` (the DiffKD loss) and the sum of the task losses (`box_loss + cls_loss + dfl_loss`, or `l1_loss` for end-to-end heads). Both are logged on the same per-image scale.
+2. Set `dis ≈ task loss / dis_loss`, so the distillation loss starts at about the size of the task loss, then sweep e.g. `0.5×`, `1×` and `2×` that value.
+3. Avoid much larger values: gradients of the student and the DiffKD modules share one norm clip, so a dominant distillation loss also shrinks the task-loss gradients.
+
+!!! example "DiffKD Distillation"
+
+    === "Python"
+
+        ```python
+        from ultralytics import YOLO
+
+        student = YOLO("yolo26n.pt")
+        results = student.train(data="coco8.yaml", epochs=100, distill_model="yolo26s.pt", distill_loss="diffkd", dis=1.0)
+        ```
+
+    === "CLI"
+
+        ```bash
+        yolo detect train model=yolo26n.pt data=coco8.yaml epochs=100 distill_model=yolo26s.pt distill_loss=diffkd dis=1.0
+        ```
+
+### Image Enhancement Teachers
+
+An image enhancement model, such as the low-light enhancer [Retinexformer](https://github.com/caiyuanhao1998/Retinexformer), can teach a detector to see through degraded inputs. Describe the teacher in a YAML file and pass it as `distill_model` with `distill_loss="diffkd"`:
+
+```yaml
+type: ultralytics.nn.retinexformer.RetinexFormer # import path of the teacher model class
+args: { in_channels: 3, out_channels: 3, n_feat: 40, stage: 1, num_blocks: [1, 2, 2] } # LOL-v2-real configuration
+weights: LOL_v2_real.pth # state dict, raw or under a BasicSR 'params' / 'params_ema' or 'state_dict' key
+imgsz: 320 # optional teacher input size; omit to feed the student batch as is
+layers: # [teacher module name, student layer index, optional loss weight (default 1.0)]
+    - [body.0.denoiser.encoder_layers.0.0, 4, 1.0] # 40 ch → YOLO26 backbone P3
+    - [body.0.denoiser.encoder_layers.1.0, 6, 1.25] # 80 ch → YOLO26 backbone P4
+    - [body.0.denoiser.bottleneck, 10, 1.5] # 160 ch → YOLO26 backbone P5
+# darkness_weight: residual # optional spatial loss weight from the LCE, see below
+# light_condition: residual # optional light condition of the KD-Diffusion denoiser, see below
+```
+
+!!! example "Distill a Low-Light Enhancer into YOLO"
+
+    === "Python"
+
+        ```python
+        from ultralytics import YOLO
+
+        student = YOLO("yolo26n.pt")
+        results = student.train(data="exdark.yaml", epochs=100, distill_model="retinexformer-lol.yaml", distill_loss="diffkd", dis=0.1)
+        ```
+
+    === "CLI"
+
+        ```bash
+        yolo detect train model=yolo26n.pt data=exdark.yaml epochs=100 distill_model=retinexformer-lol.yaml distill_loss=diffkd dis=0.1
+        ```
+
+Any importable model class works as `type`. Its input is the RGB image batch in `[0, 1]`, and teacher features are average-pooled to the grid of the paired student layer. Print `dict(model.named_modules())` to list module names. Enhancement teachers have no detection scores, so `'sl2'` is not supported for them.
+
+### Light Condition Encoder (LCE)
+
+For low-light data, the student can carry a Light Condition Encoder adapted from [Salience-DETR](https://arxiv.org/abs/2403.16131). It predicts an illumination map `L` in `[0, 1]` from the input image and FiLM-modulates the outputs of selected layers by the darkness `1 - L`. Enable it with an `lce` section in a copy of the student model YAML (e.g. `yolo26n-lce.yaml` from `yolo26.yaml`):
+
+```yaml
+lce:
+    layers: [4, 6, 10] # layers whose outputs are modulated (not 0, which computes L)
+    hidden: 32 # optional LCE width
+    film_hidden: 16 # optional FiLM width
+    downsample: 4 # optional average-pooling factor of the image fed to the LCE
+    gain: 1.0 # optional weight of lce_loss, the L1 loss between L and the image luminance
+```
+
+The modulation is an identity at initialization and keeps the original parameter names, so pretrained weights load unchanged and the LCE learns from scratch. The LCE stays in the trained model for inference and export, and its loss is logged as `lce_loss`:
+
+!!! example "Train a Student with an LCE"
+
+    === "Python"
+
+        ```python
+        from ultralytics import YOLO
+
+        student = YOLO("yolo26n-lce.yaml")
+        results = student.train(
+            data="exdark.yaml",
+            epochs=100,
+            pretrained="yolo26n.pt",
+            distill_model="retinexformer-lol.yaml",
+            distill_loss="diffkd",
+            dis=0.1,
+        )
+        ```
+
+    === "CLI"
+
+        ```bash
+        yolo detect train model=yolo26n-lce.yaml pretrained=yolo26n.pt data=exdark.yaml epochs=100 distill_model=retinexformer-lol.yaml distill_loss=diffkd dis=0.1
+        ```
+
+The enhancement teacher YAML can use the illumination maps of the input image (`L`) and of the teacher-enhanced image (`L_enh`), both predicted by the LCE:
+
+- `darkness_weight` weights the DiffKD feature loss spatially, normalized to a mean of 1: `darkness` uses `1 - L` to emphasize dark regions, `residual` uses the illumination gained by the enhancement, `max(L_enh - L, 0)`.
+- `light_condition` fuses `L` and `L_enh` into a condition of the KD-Diffusion denoiser, added to its input through a zero-initialized projection: `residual` (`max(L_enh - L, 0)`), `diff` (`|L_enh - L|`), `add` (`L + L_enh`), `concat` (`[L, L_enh]`) or `both` (`[L, L_enh, residual]`).
+
+If the student has an `lce` section, its LCE (with FiLM) is used and kept in the trained model. Otherwise distillation trains a separate LCE on the image luminance, logged as `lce_loss` and dropped from the saved model, so the deployed detector is unchanged. Configure it with an optional `lce` section in the teacher YAML (`hidden`, `downsample`, `gain`).
 
 ### Resuming Distillation Training
 
