@@ -253,7 +253,9 @@ layers: # [teacher module name, student layer index, optional loss weight (defau
         from ultralytics import YOLO
 
         student = YOLO("yolo26n.pt")
-        results = student.train(data="exdark.yaml", epochs=100, distill_model="retinexformer-lol.yaml", distill_loss="diffkd", dis=0.1)
+        results = student.train(
+            data="exdark.yaml", epochs=100, distill_model="retinexformer-lol.yaml", distill_loss="diffkd", dis=0.1
+        )
         ```
 
     === "CLI"

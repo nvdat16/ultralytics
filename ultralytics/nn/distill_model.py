@@ -163,8 +163,8 @@ class DistillationModel(nn.Module):
             (illumination gained by the enhancement teacher) or None.
         light_condition (str | None): Fusion mode of the input and enhanced illumination maps conditioning the
             KD-Diffusion denoiser (see `fuse_light_conditions`), or None.
-        lce (LightConditionEncoder | None): Training-only LCE, used when darkness_weight or light_condition is set
-            and the student has no LCE of its own; it is not part of the saved student.
+        lce (LightConditionEncoder | None): Training-only LCE, used when darkness_weight or light_condition is set and
+            the student has no LCE of its own; it is not part of the saved student.
         projector (nn.ModuleList): Per-level MLP projectors (`distill_loss="sl2"`) or DiffKD modules
             (`distill_loss="diffkd"`) aligning student features to the teacher.
         dis (float): Distillation loss weight factor.
@@ -191,8 +191,8 @@ class DistillationModel(nn.Module):
         """Initialize the distillation model with teacher, student, and feature extraction hooks.
 
         Args:
-            teacher_model (str | Path | nn.Module): Teacher YOLO checkpoint path or module, or the YAML file of an
-                image enhancement teacher.
+            teacher_model (str | Path | nn.Module): Teacher YOLO checkpoint path or module, or the YAML file of an image
+                enhancement teacher.
             student_model (nn.Module): Student model module to be trained.
         """
         super().__init__()

@@ -75,8 +75,8 @@ def fuse_light_conditions(l_low: torch.Tensor, l_enh: torch.Tensor, mode: str = 
     Args:
         l_low (torch.Tensor): Illumination map (B, 1, H, W) of the low-light input.
         l_enh (torch.Tensor): Illumination map (B, 1, H, W) of the enhanced image.
-        mode (str): 'residual' (illumination gained, max(l_enh - l_low, 0)), 'diff' (|l_enh - l_low|), 'add'
-            (l_low + l_enh), 'concat' ([l_low, l_enh]) or 'both' ([l_low, l_enh, residual]).
+        mode (str): 'residual' (illumination gained, max(l_enh - l_low, 0)), 'diff' (|l_enh - l_low|), 'add' (l_low +
+            l_enh), 'concat' ([l_low, l_enh]) or 'both' ([l_low, l_enh, residual]).
 
     Returns:
         (torch.Tensor): Light condition (B, LIGHT_CONDITIONS[mode], H, W).
